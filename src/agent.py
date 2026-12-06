@@ -21,10 +21,9 @@ def run_failure_analysis_agent(
 
     print("\n========== ML FAILURE ANALYSIS AGENT ==========")
 
-    # Create reports folder
     os.makedirs("reports", exist_ok=True)
 
-    # 1. Run monitoring
+    # STEP 1: Run monitoring
     print("\nSTEP 1: Running monitoring...")
 
     monitoring_results = run_monitoring_pipeline(
@@ -33,7 +32,7 @@ def run_failure_analysis_agent(
         numeric_columns
     )
 
-    # 2. Monitor model performance
+    # STEP 2: Monitor model performance
     print("\nSTEP 2: Monitoring model performance...")
 
     with open("models/baseline_metrics.json", "r") as file:
@@ -48,7 +47,7 @@ def run_failure_analysis_agent(
     print("\nMODEL PERFORMANCE RESULTS:")
     print(performance_results)
 
-    # 3. Diagnose detected issues
+    # STEP 3: Diagnose root causes
     print("\nSTEP 3: Diagnosing root causes...")
 
     diagnosis_report = diagnose_root_causes(
@@ -56,14 +55,20 @@ def run_failure_analysis_agent(
         performance_results
     )
 
-    # 4. Generate mitigation recommendations
+    print("\nROOT CAUSE DIAGNOSIS:")
+    print(diagnosis_report)
+
+    # STEP 4: Generate mitigation recommendations
     print("\nSTEP 4: Generating mitigation recommendations...")
 
     recommendations = generate_mitigation_recommendations(
         diagnosis_report
     )
 
-    # 5. Validate mitigation if candidate predictions are provided
+    print("\nMITIGATION RECOMMENDATIONS:")
+    print(recommendations)
+
+    # STEP 5: Validate mitigation
     validation_results = None
 
     if mitigated_predictions is not None:
@@ -79,11 +84,23 @@ def run_failure_analysis_agent(
         print("\nMITIGATION VALIDATION RESULTS:")
         print(validation_results)
 
-        # Save validation report
-        with open("reports/mitigation_validation.json", "w") as file:
+        mitigation_decision = validation_results["decision"]
+
+        print("\nFINAL MITIGATION DECISION:")
+        print(mitigation_decision)
+
+        # Save validation results
+        with open(
+            "reports/mitigation_validation.json", "w"
+        ) as file:
             json.dump(validation_results, file, indent=4)
 
-    # 6. Save monitoring reports
+    else:
+        mitigation_decision = "Not Evaluated"
+        print("\nNo mitigated predictions were provided.")
+        print("Mitigation validation was skipped.")
+
+    # STEP 6: Save monitoring reports
     monitoring_results["drift_report"].to_csv(
         "reports/drift_report.csv", index=False
     )
@@ -96,26 +113,43 @@ def run_failure_analysis_agent(
         "reports/outlier_report.csv", index=False
     )
 
-    # Save diagnosis report
+    # STEP 7: Save diagnosis and recommendations
     diagnosis_report.to_csv(
         "reports/root_cause_diagnosis.csv", index=False
     )
 
-    # Save mitigation recommendations
     recommendations.to_csv(
         "reports/mitigation_recommendations.csv", index=False
     )
 
-    # Save performance report
-    with open("reports/performance_report.json", "w") as file:
+    # STEP 8: Save performance report
+    with open(
+        "reports/performance_report.json", "w"
+    ) as file:
         json.dump(performance_results, file, indent=4)
 
+    # STEP 9: Save final agent decision
+    final_report = {
+        "performance_status": performance_results["performance_status"],
+        "mitigation_decision": mitigation_decision,
+        "mitigation_validation": validation_results
+    }
+
+    with open(
+        "reports/final_agent_report.json", "w"
+    ) as file:
+        json.dump(final_report, file, indent=4)
+
     print("\n========== ANALYSIS COMPLETED ==========")
+
+    print("\nFINAL AGENT REPORT:")
+    print(final_report)
 
     return {
         "monitoring": monitoring_results,
         "performance": performance_results,
         "diagnosis": diagnosis_report,
         "recommendations": recommendations,
-        "validation": validation_results
+        "validation": validation_results,
+        "final_decision": mitigation_decision
     }
