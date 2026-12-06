@@ -4,18 +4,12 @@ import pandas as pd
 
 
 def calculate_psi(reference, current, bins=10):
-    """
-    Calculate Population Stability Index (PSI)
-    between reference and current data.
-    """
-
-    reference = pd.Series(reference).dropna()
-    current = pd.Series(current).dropna()
+    reference = pd.to_numeric(pd.Series(reference), errors="coerce").dropna()
+    current = pd.to_numeric(pd.Series(current), errors="coerce").dropna()
 
     if reference.empty or current.empty:
         return np.nan
 
-    # Create bins using reference data
     edges = np.unique(
         np.quantile(reference, np.linspace(0, 1, bins + 1))
     )
@@ -26,54 +20,65 @@ def calculate_psi(reference, current, bins=10):
     edges[0] = -np.inf
     edges[-1] = np.inf
 
-    # Calculate distribution percentages
     ref_counts = np.histogram(reference, bins=edges)[0]
     cur_counts = np.histogram(current, bins=edges)[0]
 
-    ref_pct = ref_counts / len(reference)
-    cur_pct = cur_counts / len(current)
-
-    # Avoid division by zero
     epsilon = 0.0001
+    ref_pct = np.clip(ref_counts / len(reference), epsilon, None)
+    cur_pct = np.clip(cur_counts / len(current), epsilon, None)
 
-    ref_pct = np.clip(ref_pct, epsilon, None)
-    cur_pct = np.clip(cur_pct, epsilon, None)
+    return float(np.sum((cur_pct - ref_pct) * np.log(cur_pct / ref_pct)))
 
-    # Calculate PSI
-    psi = np.sum(
-        (cur_pct - ref_pct) * np.log(cur_pct / ref_pct)
+
+def calculate_categorical_psi(reference, current):
+    reference = pd.Series(reference).dropna().astype(str)
+    current = pd.Series(current).dropna().astype(str)
+
+    if reference.empty or current.empty:
+        return np.nan
+
+    categories = set(reference.unique()) | set(current.unique())
+
+    ref_pct = reference.value_counts(normalize=True)
+    cur_pct = current.value_counts(normalize=True)
+
+    epsilon = 0.0001
+    ref_values = np.array([ref_pct.get(c, 0) for c in categories])
+    cur_values = np.array([cur_pct.get(c, 0) for c in categories])
+
+    ref_values = np.clip(ref_values, epsilon, None)
+    cur_values = np.clip(cur_values, epsilon, None)
+
+    return float(
+        np.sum((cur_values - ref_values) * np.log(cur_values / ref_values))
     )
-
-    return float(psi)
 
 
 def detect_data_drift(reference_data, current_data, numeric_columns):
-    """
-    Detect drift across all numerical features.
-    """
-
     results = []
 
     for feature in numeric_columns:
+        if feature not in reference_data or feature not in current_data:
+            continue
 
-        psi_value = calculate_psi(
-            reference_data[feature],
-            current_data[feature]
-        )
+        psi = calculate_psi(reference_data[feature], current_data[feature])
 
-        if pd.isna(psi_value):
+        if pd.isna(psi):
             status = "Insufficient Data"
-        elif psi_value >= 0.25:
+        elif psi >= 0.25:
             status = "Significant Drift"
-        elif psi_value >= 0.10:
+        elif psi >= 0.10:
             status = "Moderate Drift"
         else:
             status = "Low Drift"
 
         results.append({
             "Feature": feature,
-            "PSI": round(psi_value, 4) if not pd.isna(psi_value) else np.nan,
+            "PSI": round(psi, 4) if pd.notna(psi) else np.nan,
             "Drift_Status": status
         })
 
-    return pd.DataFrame(results)
+    return pd.DataFrame(
+        results,
+        columns=["Feature", "PSI", "Drift_Status"]
+    )

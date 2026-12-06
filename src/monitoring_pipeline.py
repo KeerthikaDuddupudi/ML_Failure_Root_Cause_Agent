@@ -9,38 +9,44 @@ def run_monitoring_pipeline(
     current_data,
     numeric_columns
 ):
-    """
-    Run all monitoring checks and return their reports.
-    """
+    print("\nStarting monitoring pipeline...")
 
-    print("Starting monitoring pipeline...")
+    if reference_data.empty:
+        raise ValueError("Reference dataset is empty.")
 
-    # 1. Detect data drift
-    print("\nChecking data drift...")
+    if current_data.empty:
+        raise ValueError("Current dataset is empty.")
 
+    missing_reference = [
+        col for col in numeric_columns
+        if col not in reference_data.columns
+    ]
+    missing_current = [
+        col for col in numeric_columns
+        if col not in current_data.columns
+    ]
+
+    if missing_reference or missing_current:
+        raise ValueError(
+            "Monitoring columns are missing. "
+            f"Reference: {missing_reference}; "
+            f"Current: {missing_current}"
+        )
+
+    print("Checking data drift...")
     drift_report = detect_data_drift(
-        reference_data,
-        current_data,
-        numeric_columns
+        reference_data, current_data, numeric_columns
     )
 
-    # 2. Detect missing values
     print("Checking missing values...")
+    missing_report = detect_missing_values(current_data)
 
-    missing_report = detect_missing_values(
-        current_data
-    )
-
-    # 3. Detect outliers
     print("Checking outliers...")
-
     outlier_report = detect_outliers(
-        reference_data,
-        current_data,
-        numeric_columns
+        reference_data, current_data, numeric_columns
     )
 
-    print("\nMonitoring completed successfully!")
+    print("Monitoring completed successfully.")
 
     return {
         "drift_report": drift_report,

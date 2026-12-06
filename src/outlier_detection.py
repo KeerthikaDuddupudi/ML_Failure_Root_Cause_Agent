@@ -1,40 +1,58 @@
 
+import numpy as np
 import pandas as pd
 
 
 def detect_outliers(reference_data, current_data, numeric_columns):
-
     results = []
 
     for feature in numeric_columns:
+        if feature not in reference_data or feature not in current_data:
+            continue
 
-        # Calculate boundaries from reference data
-        Q1 = reference_data[feature].quantile(0.25)
-        Q3 = reference_data[feature].quantile(0.75)
+        reference_values = pd.to_numeric(
+            reference_data[feature], errors="coerce"
+        ).dropna()
 
-        IQR = Q3 - Q1
+        current_values = pd.to_numeric(
+            current_data[feature], errors="coerce"
+        )
 
-        lower_bound = Q1 - 1.5 * IQR
-        upper_bound = Q3 + 1.5 * IQR
+        if reference_values.empty:
+            continue
 
-        # Detect outliers in current data
-        outliers = current_data[
-            (current_data[feature] < lower_bound) |
-            (current_data[feature] > upper_bound)
-        ]
+        q1 = reference_values.quantile(0.25)
+        q3 = reference_values.quantile(0.75)
+        iqr = q3 - q1
 
-        outlier_count = len(outliers)
+        lower_bound = q1 - 1.5 * iqr
+        upper_bound = q3 + 1.5 * iqr
 
-        outlier_percentage = (
-            outlier_count / len(current_data)
-        ) * 100
+        outlier_mask = (
+            (current_values < lower_bound) |
+            (current_values > upper_bound)
+        )
+
+        outlier_count = int(outlier_mask.sum())
+        valid_count = int(current_values.notna().sum())
+
+        percentage = (
+            (outlier_count / valid_count) * 100
+            if valid_count else 0
+        )
 
         results.append({
             "Feature": feature,
-            "Lower_Bound": round(lower_bound, 2),
-            "Upper_Bound": round(upper_bound, 2),
+            "Lower_Bound": round(float(lower_bound), 4),
+            "Upper_Bound": round(float(upper_bound), 4),
             "Outlier_Count": outlier_count,
-            "Outlier_Percentage": round(outlier_percentage, 2)
+            "Outlier_Percentage": round(percentage, 2)
         })
 
-    return pd.DataFrame(results)
+    return pd.DataFrame(
+        results,
+        columns=[
+            "Feature", "Lower_Bound", "Upper_Bound",
+            "Outlier_Count", "Outlier_Percentage"
+        ]
+    )

@@ -7,54 +7,55 @@ def apply_outlier_mitigation(
     current_data,
     numeric_columns
 ):
-    """
-    Apply IQR-based capping to extreme values.
-
-    Bounds are calculated from reference data and
-    applied to current data.
-    """
-
     mitigated_data = current_data.copy()
-    mitigation_results = []
+    results = []
 
     for feature in numeric_columns:
+        if feature not in reference_data or feature not in current_data:
+            continue
 
-        # Calculate IQR bounds using reference data
-        Q1 = reference_data[feature].quantile(0.25)
-        Q3 = reference_data[feature].quantile(0.75)
+        reference_values = pd.to_numeric(
+            reference_data[feature], errors="coerce"
+        ).dropna()
 
-        IQR = Q3 - Q1
-
-        lower_bound = Q1 - 1.5 * IQR
-        upper_bound = Q3 + 1.5 * IQR
-
-        # Count outliers before mitigation
-        outliers_before = (
-            (current_data[feature] < lower_bound) |
-            (current_data[feature] > upper_bound)
-        ).sum()
-
-        # Apply capping
-        mitigated_data[feature] = (
-            current_data[feature]
-            .clip(lower=lower_bound, upper=upper_bound)
+        current_values = pd.to_numeric(
+            current_data[feature], errors="coerce"
         )
 
-        # Count outliers after mitigation
-        outliers_after = (
-            (mitigated_data[feature] < lower_bound) |
-            (mitigated_data[feature] > upper_bound)
+        if reference_values.empty:
+            continue
+
+        q1 = reference_values.quantile(0.25)
+        q3 = reference_values.quantile(0.75)
+        iqr = q3 - q1
+
+        lower = q1 - 1.5 * iqr
+        upper = q3 + 1.5 * iqr
+
+        before = (
+            (current_values < lower) |
+            (current_values > upper)
         ).sum()
 
-        mitigation_results.append({
+        mitigated_data[feature] = current_values.clip(
+            lower=lower,
+            upper=upper
+        )
+
+        after_values = mitigated_data[feature]
+
+        after = (
+            (after_values < lower) |
+            (after_values > upper)
+        ).sum()
+
+        results.append({
             "Feature": feature,
-            "Lower_Bound": lower_bound,
-            "Upper_Bound": upper_bound,
-            "Outliers_Before": int(outliers_before),
-            "Outliers_After": int(outliers_after),
-            "Records_Capped": int(outliers_before - outliers_after)
+            "Lower_Bound": round(float(lower), 4),
+            "Upper_Bound": round(float(upper), 4),
+            "Outliers_Before": int(before),
+            "Outliers_After": int(after),
+            "Records_Capped": int(before - after)
         })
 
-    mitigation_report = pd.DataFrame(mitigation_results)
-
-    return mitigated_data, mitigation_report
+    return mitigated_data, pd.DataFrame(results)

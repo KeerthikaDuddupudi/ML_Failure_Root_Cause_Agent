@@ -3,71 +3,57 @@ import pandas as pd
 
 
 def generate_mitigation_recommendations(diagnosis_report):
-
     recommendations = []
 
+    actions = {
+        "Data Drift": (
+            "High",
+            "Investigate changes in feature distributions. Check data "
+            "sources, collection processes and incoming data quality. "
+            "If drift persists, evaluate model performance using actual "
+            "labels before considering retraining."
+        ),
+        "Missing Values": (
+            "High",
+            "Investigate why values are missing. Check whether missingness "
+            "is random or systematic. Select a suitable imputation strategy "
+            "and validate it before using the modified data."
+        ),
+        "Outliers": (
+            "Medium",
+            "Investigate extreme values to determine whether they are "
+            "data errors or genuine observations. Consider capping only "
+            "when justified and validate the candidate data or model."
+        ),
+        "Performance Degradation": (
+            "High",
+            "Investigate prediction errors, data quality, feature drift "
+            "and affected segments. Evaluate threshold changes or retraining "
+            "using validated labelled data. Compare candidate performance "
+            "against the original model before deployment."
+        )
+    }
+
     for _, row in diagnosis_report.iterrows():
-
         issue = row["Failure_Type"]
-        features = row["Affected_Features"]
-
-        # 1. Data Drift
-        if issue == "Data Drift":
-
-            priority = "High"
-
-            action = (
-                "Investigate changes in feature distributions. "
-                "Validate incoming data and consider retraining "
-                "if drift persists and model performance declines."
-            )
-
-        # 2. Missing Values
-        elif issue == "Missing Values":
-
-            priority = "High"
-
-            action = (
-                "Investigate missing-value patterns and identify "
-                "the reason for missing data. Apply suitable "
-                "imputation after validation."
-            )
-
-        # 3. Outliers
-        elif issue == "Outliers":
-
-            priority = "Medium"
-
-            action = (
-                "Investigate extreme values and determine whether "
-                "they are errors or genuine observations. "
-                "Consider capping only when justified."
-            )
-
-        # 4. Performance Degradation
-        elif issue == "Performance Degradation":
-
-            priority = "High"
-
-            action = (
-                "Investigate the decline in model performance. "
-                "Check data quality, feature distributions, "
-                "prediction errors and affected customer segments. "
-                "Evaluate threshold adjustment or model retraining "
-                "using validated data, then compare performance "
-                "before and after mitigation."
-            )
-
-        else:
-
-            priority = "Low"
-            action = "Investigate the detected issue further."
+        priority, action = actions.get(
+            issue,
+            ("Low", "Investigate the detected issue further.")
+        )
 
         recommendations.append({
             "Detected_Issue": issue,
-            "Affected_Features": features,
+            "Affected_Features": row["Affected_Features"],
             "Priority": priority,
             "Recommended_Action": action
         })
 
-    return pd.DataFrame(recommendations)
+    return pd.DataFrame(
+        recommendations,
+        columns=[
+            "Detected_Issue",
+            "Affected_Features",
+            "Priority",
+            "Recommended_Action"
+        ]
+    )

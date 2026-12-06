@@ -1,7 +1,8 @@
 
-import pandas as pd
-import json
 import os
+import json
+import csv
+from datetime import datetime
 
 from src.monitoring_pipeline import run_monitoring_pipeline
 from src.root_cause_diagnosis import diagnose_root_causes
@@ -10,21 +11,93 @@ from src.performance_monitoring import monitor_model_performance
 from src.mitigation_validation import validate_mitigation
 
 
+def save_monitoring_history(
+    reports_dir,
+    reference_data,
+    current_data,
+    diagnosis_report,
+    recommendations,
+    performance_results,
+    mitigation_decision
+):
+    """
+    Save one monitoring execution to historical CSV.
+    Existing historical records are preserved.
+    """
+
+    history_path = os.path.join(
+        reports_dir,
+        "monitoring_history.csv"
+    )
+
+    history_record = {
+        "timestamp": datetime.now().astimezone().isoformat(
+            timespec="seconds"
+        ),
+        "reference_rows": len(reference_data),
+        "current_rows": len(current_data),
+        "detected_issue_count": len(diagnosis_report),
+        "recommendation_count": len(recommendations),
+        "performance_status": (
+            performance_results["performance_status"]
+            if performance_results is not None
+            else "Not Evaluated"
+        ),
+        "performance_metrics": (
+            json.dumps(performance_results)
+            if performance_results is not None
+            else "Not Available"
+        ),
+        "mitigation_decision": mitigation_decision
+    }
+
+    fieldnames = list(history_record.keys())
+
+    file_exists = (
+        os.path.isfile(history_path)
+        and os.path.getsize(history_path) > 0
+    )
+
+    with open(
+        history_path,
+        "a",
+        newline="",
+        encoding="utf-8"
+    ) as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=fieldnames
+        )
+
+        if not file_exists:
+            writer.writeheader()
+
+        writer.writerow(history_record)
+
+    print("Historical monitoring record saved:", history_path)
+
+
 def run_failure_analysis_agent(
     reference_data,
     current_data,
     numeric_columns,
-    y_true,
-    predictions,
-    mitigated_predictions=None
+    y_true=None,
+    predictions=None,
+    mitigated_predictions=None,
+    reports_dir="reports",
+    baseline_metrics_path=None
 ):
 
     print("\n========== ML FAILURE ANALYSIS AGENT ==========")
 
-    os.makedirs("reports", exist_ok=True)
+    os.makedirs(reports_dir, exist_ok=True)
 
-    # STEP 1: Run monitoring
-    print("\nSTEP 1: Running monitoring...")
+    # ========================================================
+    # STEP 1: MONITORING
+    # ========================================================
+
+    print("\nSTEP 1: Monitoring data...")
 
     monitoring_results = run_monitoring_pipeline(
         reference_data,
@@ -32,22 +105,90 @@ def run_failure_analysis_agent(
         numeric_columns
     )
 
-    # STEP 2: Monitor model performance
+    report_files = {
+        "drift_report": "drift_report.csv",
+        "missing_report": "missing_values_report.csv",
+        "outlier_report": "outlier_report.csv"
+    }
+
+    for key, filename in report_files.items():
+
+        monitoring_results[key].to_csv(
+            os.path.join(reports_dir, filename),
+            index=False
+        )
+
+    # ========================================================
+    # STEP 2: PERFORMANCE MONITORING
+    # ========================================================
+
     print("\nSTEP 2: Monitoring model performance...")
 
-    with open("models/baseline_metrics.json", "r") as file:
-        baseline_metrics = json.load(file)
+    performance_results = None
 
-    performance_results = monitor_model_performance(
-        y_true,
-        predictions,
-        baseline_metrics
+    if y_true is not None and predictions is not None:
+
+        if baseline_metrics_path and os.path.isfile(
+            baseline_metrics_path
+        ):
+
+            with open(baseline_metrics_path, "r") as file:
+                baseline_metrics = json.load(file)
+
+            performance_results = monitor_model_performance(
+                y_true,
+                predictions,
+                baseline_metrics
+            )
+
+            with open(
+                os.path.join(
+                    reports_dir,
+                    "performance_report.json"
+                ),
+                "w"
+            ) as file:
+
+                json.dump(
+                    performance_results,
+                    file,
+                    indent=4
+                )
+
+            print(
+                "Performance:",
+                performance_results["performance_status"]
+            )
+
+        else:
+            print(
+                "Baseline metrics unavailable. "
+                "Performance comparison skipped."
+            )
+
+    else:
+        print(
+            "Actual labels unavailable. "
+            "Performance evaluation skipped."
+        )
+
+    # Remove stale report if performance was not evaluated
+
+    performance_path = os.path.join(
+        reports_dir,
+        "performance_report.json"
     )
 
-    print("\nMODEL PERFORMANCE RESULTS:")
-    print(performance_results)
+    if (
+        performance_results is None
+        and os.path.exists(performance_path)
+    ):
+        os.remove(performance_path)
 
-    # STEP 3: Diagnose root causes
+    # ========================================================
+    # STEP 3: ROOT-CAUSE DIAGNOSIS
+    # ========================================================
+
     print("\nSTEP 3: Diagnosing root causes...")
 
     diagnosis_report = diagnose_root_causes(
@@ -55,95 +196,152 @@ def run_failure_analysis_agent(
         performance_results
     )
 
-    print("\nROOT CAUSE DIAGNOSIS:")
-    print(diagnosis_report)
+    diagnosis_report.to_csv(
+        os.path.join(
+            reports_dir,
+            "root_cause_diagnosis.csv"
+        ),
+        index=False
+    )
 
-    # STEP 4: Generate mitigation recommendations
-    print("\nSTEP 4: Generating mitigation recommendations...")
+    # ========================================================
+    # STEP 4: MITIGATION RECOMMENDATIONS
+    # ========================================================
+
+    print("\nSTEP 4: Generating recommendations...")
 
     recommendations = generate_mitigation_recommendations(
         diagnosis_report
     )
 
-    print("\nMITIGATION RECOMMENDATIONS:")
-    print(recommendations)
+    recommendations.to_csv(
+        os.path.join(
+            reports_dir,
+            "mitigation_recommendations.csv"
+        ),
+        index=False
+    )
 
-    # STEP 5: Validate mitigation
+    # ========================================================
+    # STEP 5: MITIGATION VALIDATION
+    # ========================================================
+
+    print("\nSTEP 5: Mitigation validation...")
+
     validation_results = None
 
-    if mitigated_predictions is not None:
+    mitigation_decision = "Not Evaluated"
 
-        print("\nSTEP 5: Validating mitigation...")
+    validation_path = os.path.join(
+        reports_dir,
+        "mitigation_validation.json"
+    )
 
-        validation_results = validate_mitigation(
-            y_true,
-            predictions,
-            mitigated_predictions
-        )
+    if (
+        y_true is not None
+        and predictions is not None
+        and mitigated_predictions is not None
+    ):
 
-        print("\nMITIGATION VALIDATION RESULTS:")
-        print(validation_results)
+        if (
+            len(y_true) == len(predictions)
+            and len(y_true) == len(mitigated_predictions)
+        ):
 
-        mitigation_decision = validation_results["decision"]
+            validation_results = validate_mitigation(
+                y_true,
+                predictions,
+                mitigated_predictions
+            )
 
-        print("\nFINAL MITIGATION DECISION:")
-        print(mitigation_decision)
+            mitigation_decision = validation_results["decision"]
 
-        # Save validation results
-        with open(
-            "reports/mitigation_validation.json", "w"
-        ) as file:
-            json.dump(validation_results, file, indent=4)
+            with open(validation_path, "w") as file:
+
+                json.dump(
+                    validation_results,
+                    file,
+                    indent=4
+                )
+
+            print(
+                "Mitigation decision:",
+                mitigation_decision
+            )
+
+        else:
+
+            print(
+                "Validation skipped: prediction and label "
+                "counts do not match."
+            )
+
+            if os.path.exists(validation_path):
+                os.remove(validation_path)
 
     else:
-        mitigation_decision = "Not Evaluated"
-        print("\nNo mitigated predictions were provided.")
-        print("Mitigation validation was skipped.")
 
-    # STEP 6: Save monitoring reports
-    monitoring_results["drift_report"].to_csv(
-        "reports/drift_report.csv", index=False
+        print(
+            "Validation skipped: candidate predictions "
+            "and actual labels are required."
+        )
+
+        if os.path.exists(validation_path):
+            os.remove(validation_path)
+
+    # ========================================================
+    # STEP 6: SAVE HISTORICAL MONITORING
+    # ========================================================
+
+    print("\nSTEP 6: Saving monitoring history...")
+
+    save_monitoring_history(
+        reports_dir=reports_dir,
+        reference_data=reference_data,
+        current_data=current_data,
+        diagnosis_report=diagnosis_report,
+        recommendations=recommendations,
+        performance_results=performance_results,
+        mitigation_decision=mitigation_decision
     )
 
-    monitoring_results["missing_report"].to_csv(
-        "reports/missing_values_report.csv", index=False
+    # ========================================================
+    # STEP 7: FINAL REPORT
+    # ========================================================
+
+    performance_status = (
+        performance_results["performance_status"]
+        if performance_results is not None
+        else "Not Evaluated"
     )
 
-    monitoring_results["outlier_report"].to_csv(
-        "reports/outlier_report.csv", index=False
-    )
-
-    # STEP 7: Save diagnosis and recommendations
-    diagnosis_report.to_csv(
-        "reports/root_cause_diagnosis.csv", index=False
-    )
-
-    recommendations.to_csv(
-        "reports/mitigation_recommendations.csv", index=False
-    )
-
-    # STEP 8: Save performance report
-    with open(
-        "reports/performance_report.json", "w"
-    ) as file:
-        json.dump(performance_results, file, indent=4)
-
-    # STEP 9: Save final agent decision
     final_report = {
-        "performance_status": performance_results["performance_status"],
+        "performance_status": performance_status,
         "mitigation_decision": mitigation_decision,
-        "mitigation_validation": validation_results
+        "mitigation_validation": validation_results,
+        "detected_issue_count": int(len(diagnosis_report)),
+        "recommendation_count": int(len(recommendations))
     }
 
     with open(
-        "reports/final_agent_report.json", "w"
+        os.path.join(
+            reports_dir,
+            "final_agent_report.json"
+        ),
+        "w"
     ) as file:
-        json.dump(final_report, file, indent=4)
+
+        json.dump(
+            final_report,
+            file,
+            indent=4
+        )
 
     print("\n========== ANALYSIS COMPLETED ==========")
 
-    print("\nFINAL AGENT REPORT:")
     print(final_report)
+
+    print("Reports saved in:", reports_dir)
 
     return {
         "monitoring": monitoring_results,

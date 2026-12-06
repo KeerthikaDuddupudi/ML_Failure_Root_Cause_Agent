@@ -20,6 +20,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
 
 # Dataset files
 data/*.csv
@@ -37,8 +38,15 @@ models/*.pth
 reports/*.csv
 reports/*.json
 
+# Project-specific generated files
+projects/*/data/
+projects/*/models/
+projects/*/reports/
+
 # Logs and temporary files
 *.log
 *.tmp
+
+# OS files
 .DS_Store
 Thumbs.db
