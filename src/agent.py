@@ -11,6 +11,10 @@ from src.performance_monitoring import monitor_model_performance
 from src.mitigation_validation import validate_mitigation
 
 
+# ============================================================
+# 1. SAVE MONITORING HISTORY
+# ============================================================
+
 def save_monitoring_history(
     reports_dir,
     reference_data,
@@ -75,8 +79,15 @@ def save_monitoring_history(
 
         writer.writerow(history_record)
 
-    print("Historical monitoring record saved:", history_path)
+    print(
+        "Historical monitoring record saved:",
+        history_path
+    )
 
+
+# ============================================================
+# 2. RUN FAILURE ANALYSIS AGENT
+# ============================================================
 
 def run_failure_analysis_agent(
     reference_data,
@@ -114,7 +125,10 @@ def run_failure_analysis_agent(
     for key, filename in report_files.items():
 
         monitoring_results[key].to_csv(
-            os.path.join(reports_dir, filename),
+            os.path.join(
+                reports_dir,
+                filename
+            ),
             index=False
         )
 
@@ -132,7 +146,11 @@ def run_failure_analysis_agent(
             baseline_metrics_path
         ):
 
-            with open(baseline_metrics_path, "r") as file:
+            with open(
+                baseline_metrics_path,
+                "r"
+            ) as file:
+
                 baseline_metrics = json.load(file)
 
             performance_results = monitor_model_performance(
@@ -141,11 +159,13 @@ def run_failure_analysis_agent(
                 baseline_metrics
             )
 
+            performance_path = os.path.join(
+                reports_dir,
+                "performance_report.json"
+            )
+
             with open(
-                os.path.join(
-                    reports_dir,
-                    "performance_report.json"
-                ),
+                performance_path,
                 "w"
             ) as file:
 
@@ -161,18 +181,20 @@ def run_failure_analysis_agent(
             )
 
         else:
+
             print(
                 "Baseline metrics unavailable. "
                 "Performance comparison skipped."
             )
 
     else:
+
         print(
             "Actual labels unavailable. "
             "Performance evaluation skipped."
         )
 
-    # Remove stale report if performance was not evaluated
+    # Remove stale performance report when not evaluated
 
     performance_path = os.path.join(
         reports_dir,
@@ -183,6 +205,7 @@ def run_failure_analysis_agent(
         performance_results is None
         and os.path.exists(performance_path)
     ):
+
         os.remove(performance_path)
 
     # ========================================================
@@ -196,12 +219,19 @@ def run_failure_analysis_agent(
         performance_results
     )
 
+    diagnosis_path = os.path.join(
+        reports_dir,
+        "root_cause_diagnosis.csv"
+    )
+
     diagnosis_report.to_csv(
-        os.path.join(
-            reports_dir,
-            "root_cause_diagnosis.csv"
-        ),
+        diagnosis_path,
         index=False
+    )
+
+    print(
+        "Root-cause diagnosis saved:",
+        diagnosis_path
     )
 
     # ========================================================
@@ -214,12 +244,19 @@ def run_failure_analysis_agent(
         diagnosis_report
     )
 
+    recommendations_path = os.path.join(
+        reports_dir,
+        "mitigation_recommendations.csv"
+    )
+
     recommendations.to_csv(
-        os.path.join(
-            reports_dir,
-            "mitigation_recommendations.csv"
-        ),
+        recommendations_path,
         index=False
+    )
+
+    print(
+        "Mitigation recommendations saved:",
+        recommendations_path
     )
 
     # ========================================================
@@ -230,7 +267,10 @@ def run_failure_analysis_agent(
 
     validation_results = None
 
-    mitigation_decision = "Not Evaluated"
+    # Initial analysis does not apply mitigation.
+    # Therefore, the default decision remains pending.
+
+    mitigation_decision = "Pending User Selection"
 
     validation_path = os.path.join(
         reports_dir,
@@ -256,7 +296,10 @@ def run_failure_analysis_agent(
 
             mitigation_decision = validation_results["decision"]
 
-            with open(validation_path, "w") as file:
+            with open(
+                validation_path,
+                "w"
+            ) as file:
 
                 json.dump(
                     validation_results,
@@ -282,8 +325,8 @@ def run_failure_analysis_agent(
     else:
 
         print(
-            "Validation skipped: candidate predictions "
-            "and actual labels are required."
+            "No candidate mitigation was supplied. "
+            "Waiting for user mitigation selection."
         )
 
         if os.path.exists(validation_path):
@@ -320,14 +363,21 @@ def run_failure_analysis_agent(
         "mitigation_decision": mitigation_decision,
         "mitigation_validation": validation_results,
         "detected_issue_count": int(len(diagnosis_report)),
-        "recommendation_count": int(len(recommendations))
+        "recommendation_count": int(len(recommendations)),
+        "mitigation_status": (
+            "Validated"
+            if validation_results is not None
+            else "Pending User Selection"
+        )
     }
 
+    final_report_path = os.path.join(
+        reports_dir,
+        "final_agent_report.json"
+    )
+
     with open(
-        os.path.join(
-            reports_dir,
-            "final_agent_report.json"
-        ),
+        final_report_path,
         "w"
     ) as file:
 
@@ -339,9 +389,9 @@ def run_failure_analysis_agent(
 
     print("\n========== ANALYSIS COMPLETED ==========")
 
-    print(final_report)
+    print(json.dumps(final_report, indent=4))
 
-    print("Reports saved in:", reports_dir)
+    print("\nReports saved in:", reports_dir)
 
     return {
         "monitoring": monitoring_results,

@@ -1,0 +1,15 @@
+{
+    "project_id": "871376dd",
+    "project_name": "forcasting",
+    "description": "",
+    "model_type": "Classification",
+    "algorithm": "Random Forest",
+    "target_column": "High_Demand",
+    "id_column": "CustomerID",
+    "model_filename": "model.pkl",
+    "preprocessor_filename": "preprocessor.pkl",
+    "metadata_filename": "metadata.pkl",
+    "baseline_metrics_filename": "baseline_metrics.json",
+    "created_at": "2026-12-07T12:15:48.495189",
+    "status": "Created"
+}
