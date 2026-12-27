@@ -104,7 +104,7 @@ git --version
 Open PowerShell or the VS Code terminal.
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
+git clone https://github.com/KeerthikaDuddupudi/ML_Failure_Root_Cause_Agent.git
 ```
 
 Move into the project directory:
